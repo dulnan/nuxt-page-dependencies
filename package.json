@@ -50,18 +50,18 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@nuxt/kit": "^4.1.0"
+    "@nuxt/kit": "^4.7.1"
   },
   "devDependencies": {
     "@nuxt/eslint": "^1.9.0",
     "@nuxt/module-builder": "^1.0.2",
-    "@nuxt/schema": "^4.1.0",
+    "@nuxt/schema": "^4.7.1",
     "@nuxt/test-utils": "^4.4.0",
     "@types/node": "^24.3.0",
     "eslint": "^9.34.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",
-    "nuxt": "^4.1.0",
+    "nuxt": "^4.7.1",
     "prettier": "^3.6.2",
     "vitest": "^5.1.2"
   }
