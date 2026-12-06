@@ -2,6 +2,7 @@
   <div>
     <h1>{{ page.title }}</h1>
     <NuxtLink id="promise-link" to="/promise">Promise</NuxtLink>
+    <UseIdProbe />
   </div>
 </template>
 

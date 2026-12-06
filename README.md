@@ -145,9 +145,9 @@ const { breadcrumbs } = useBreadcrumb()
 
 This also works for any part of a template, as can be seen in the example above.
 
-Under the hood, the component returns a Promise in its setup() method and waits
-for a specific event to be emitted. This event must always be emitted manually,
-using the `renderPageDependencies()` composable:
+Under the hood, the component returns a Promise from `onServerPrefetch()` and
+waits for a specific event to be emitted. This event must always be emitted
+manually, using the `renderPageDependencies()` composable:
 
 ```vue
 <template>

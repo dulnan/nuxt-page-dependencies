@@ -1,4 +1,4 @@
-import { defineComponent } from 'vue'
+import { defineComponent, onServerPrefetch } from 'vue'
 import { useNuxtApp } from '#imports'
 
 export default defineComponent({
@@ -14,28 +14,24 @@ export default defineComponent({
       return
     }
 
-    // Renders the default slot.
-    const renderSlot = function () {
-      return ctx.slots.default!()
-    }
+    const nuxtApp = useNuxtApp()
 
-    if (import.meta.server) {
-      const nuxtApp = useNuxtApp()
-
-      // We can early return without a promise in some cases.
+    // On the server, Vue renders the slot only once this promise resolves:
+    // after renderPageDependencies() or an error.
+    //
+    // Not an async setup: Vue makes a component with an async setup or a
+    // serverPrefetch hook a boundary for useId(). An async setup exists only
+    // on the server, so every useId() after it differed between server and
+    // client. onServerPrefetch also registers in the browser (where it never
+    // runs), so both sides get the boundary.
+    onServerPrefetch(function () {
       if (nuxtApp.payload.error || nuxtApp._nuxtPageDependenciesRendered) {
-        return renderSlot
+        return
       }
 
-      // Defer rendering the component until the page component has rendered.
-      return new Promise(function (resolve) {
+      return new Promise<void>(function (resolve) {
         const resolver = function () {
-          resolve(renderSlot)
-        }
-
-        // If Nuxt has an error, immediately render the component.
-        if (nuxtApp.payload.error || nuxtApp._nuxtPageDependenciesRendered) {
-          return resolver()
+          resolve()
         }
 
         // Called manually by using renderPageDependencies() composable.
@@ -45,8 +41,10 @@ export default defineComponent({
         nuxtApp.hooks.hookOnce('app:error', resolver)
         nuxtApp.hooks.hookOnce('vue:error', resolver)
       })
-    }
+    })
 
-    return renderSlot
+    return function () {
+      return ctx.slots.default!()
+    }
   },
 })
