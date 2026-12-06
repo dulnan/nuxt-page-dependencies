@@ -1,5 +1,8 @@
 <template>
-  <h1>{{ page.title }}</h1>
+  <div>
+    <h1>{{ page.title }}</h1>
+    <NuxtLink id="promise-link" to="/promise">Promise</NuxtLink>
+  </div>
 </template>
 
 <script setup lang="ts">

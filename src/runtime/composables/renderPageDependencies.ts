@@ -3,11 +3,15 @@ import { useNuxtApp } from '#imports'
 
 /**
  * Call this once the page has finished setting up global state.
+ *
+ * Async because callHook() does not always return a promise: on the client
+ * it returns undefined when no hook is async (Nuxt 5, or Nuxt 4 with
+ * experimental.asyncCallHook: false).
  */
-export function renderPageDependencies() {
+export async function renderPageDependencies(): Promise<void> {
   const nuxtApp = useNuxtApp()
   nuxtApp._nuxtPageDependenciesRendered = true
-  return nuxtApp.callHook('nuxt-page-dependencies:rendered')
+  await nuxtApp.callHook('nuxt-page-dependencies:rendered')
 }
 
 declare module '#app' {
