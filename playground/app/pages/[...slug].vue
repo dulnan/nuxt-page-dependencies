@@ -6,7 +6,6 @@
 
 <script setup lang="ts">
 import {
-  renderPageDependencies,
   useRoute,
   useAsyncData,
   createError,
@@ -32,6 +31,4 @@ if (!page.value) {
 
 setBreadcrumbs(page.value.breadcrumb)
 setNewsletterVisibility(page.value.newsletterVisible)
-
-await renderPageDependencies()
 </script>

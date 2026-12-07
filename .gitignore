@@ -12,3 +12,5 @@ graphql/translations.graphql
 npmBuild/
 
 playground/translations.graphql
+
+.tmp/
