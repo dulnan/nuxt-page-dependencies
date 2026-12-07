@@ -1,0 +1,1 @@
+export const DEFAULT_ROOT_TIMEOUT = 30_000

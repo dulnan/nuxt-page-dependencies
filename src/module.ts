@@ -1,25 +1,24 @@
-import fs from 'fs'
 import { name, version } from '../package.json'
-import {
-  createResolver,
-  defineNuxtModule,
-  addComponent,
-  addImports,
-  extendPages,
-} from '@nuxt/kit'
+import { addComponent, createResolver, defineNuxtModule } from '@nuxt/kit'
+import { DEFAULT_ROOT_TIMEOUT } from './runtime/constants'
 
 export type ModuleOptions = {
   /**
-   * Checks that all page component files contain a call to the
-   * renderPageDependencies() composable. If they don't contain it, the module
-   * will throw an error.
+   * How long, in milliseconds, a <NuxtPageDependency> waits during SSR for
+   * <NuxtPageDependencyRoot> to start rendering. When it expires, the request
+   * fails with an error that names the missing root.
    *
-   * Provide an array of strings to check custom composables instead.
+   * It does not limit how long the page itself takes: the root normally
+   * starts rendering in the same render pass as the dependency.
    *
-   * Note that this only checks the presence of the literal string in the
-   * component file for performance reasons.
+   * `false` waits forever.
+   *
+   * Can be changed at runtime with NUXT_PAGE_DEPENDENCIES_ROOT_TIMEOUT
+   * (`0` waits forever).
+   *
+   * @default 30000
    */
-  checkComposableCalled?: boolean | string[]
+  rootTimeout?: number | false
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -28,15 +27,26 @@ export default defineNuxtModule<ModuleOptions>({
     configKey: 'pageDependencies',
     version,
     compatibility: {
-      nuxt: '>=3.1.0',
+      nuxt: '>=4.7.0',
     },
   },
   defaults: {
-    checkComposableCalled: true,
+    rootTimeout: DEFAULT_ROOT_TIMEOUT,
   },
   setup(options, nuxt) {
-    const isDev = nuxt.options.dev
     const { resolve } = createResolver(import.meta.url)
+
+    // Runtime config is typed from this value, so `false` is stored as 0. A
+    // value already in runtimeConfig (from nuxt.config or a layer) wins.
+    nuxt.options.runtimeConfig.pageDependencies = Object.assign(
+      {
+        rootTimeout:
+          options.rootTimeout === false
+            ? 0
+            : (options.rootTimeout ?? DEFAULT_ROOT_TIMEOUT),
+      },
+      nuxt.options.runtimeConfig.pageDependencies,
+    )
 
     addComponent({
       filePath: resolve('./runtime/components/NuxtPageDependency'),
@@ -44,88 +54,10 @@ export default defineNuxtModule<ModuleOptions>({
       global: true,
     })
 
-    addImports({
-      from: resolve('./runtime/composables/renderPageDependencies'),
-      name: 'renderPageDependencies',
+    addComponent({
+      filePath: resolve('./runtime/components/NuxtPageDependencyRoot'),
+      name: 'NuxtPageDependencyRoot',
+      global: true,
     })
-
-    if (!options.checkComposableCalled) {
-      return
-    }
-
-    // The valid composables. By default only `renderPageDependencies` is allowed.
-    const validComposables: string[] =
-      typeof options.checkComposableCalled === 'boolean'
-        ? ['renderPageDependencies']
-        : options.checkComposableCalled
-
-    const errorString = validComposables.map((v) => `"${v}"`).join(' or ')
-    const validComposableStrings = validComposables.map((v) => `${v}(`)
-
-    function callsComposable(content: string): boolean {
-      return validComposableStrings.some((v) => content.includes(v))
-    }
-
-    // Keep track of the pages we need to check.
-    const checkedPages = new Set<string>()
-
-    extendPages(async (pages) => {
-      const results = await Promise.all(
-        pages.map(async (page) => {
-          if (!page.file) {
-            return
-          }
-
-          if (checkedPages.has(page.file)) {
-            return
-          }
-
-          try {
-            const contents = await fs.promises
-              .readFile(page.file)
-              .then((v) => v.toString().trim())
-
-            const isValid = contents.length === 0 || callsComposable(contents)
-
-            if (isValid) {
-              checkedPages.add(page.file)
-              return
-            }
-
-            return `Page component "${page.file}" does not call the ${errorString} composable, which is required.`
-          } catch (e) {
-            if (isDev) {
-              return
-            }
-
-            throw e
-          }
-        }),
-      )
-
-      const message = results.filter(Boolean).join('\n')
-      if (!message) {
-        return
-      }
-
-      console.error(`[nuxt-page-dependencies] - ${message}`)
-
-      if (isDev) {
-        return
-      }
-
-      throw new Error(
-        `Can not build because not all page components await page dependencies.`,
-      )
-    })
-
-    if (isDev) {
-      nuxt.hook('builder:watch', async (_event, path) => {
-        if (path.includes('.vue')) {
-          // Force reloading of page component file contents.
-          checkedPages.delete(path)
-        }
-      })
-    }
   },
 })
