@@ -2,7 +2,9 @@
   <div>
     <div>
       <NuxtLayout>
-        <NuxtPage />
+        <NuxtPageDependencyRoot>
+          <NuxtPage />
+        </NuxtPageDependencyRoot>
       </NuxtLayout>
     </div>
     <PageFooter />

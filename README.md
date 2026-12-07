@@ -2,9 +2,9 @@
 
 **Defer rendering of components that depend on page data during SSR**
 
-This Nuxt 3 module implements a way to defer rendering of components (think
-breadcrumbs, language links) outside of the tree of a page component until page
-rendering is done.
+This Nuxt module defers the server-side rendering of components outside of the
+page component (think breadcrumbs, language links) until the page has finished
+rendering, so they render with the state the page sets.
 
 The obvious solution would be to put all components that depend on page data
 into the page component itself. But this would render them on every route
@@ -22,32 +22,38 @@ export default defineNuxtConfig({
 })
 ```
 
-The module only has a single option called `checkComposableCalled`. If set to
-true (default), it will check the contents of all page components to make sure
-the composable is called.
-
 ## Usage
 
-### Wrap components that need page data
+### Wrap `<NuxtPage>` with `<NuxtPageDependencyRoot>`
+
+Usually in `app.vue`. Wrap only `<NuxtPage>`, not the layout:
 
 ```vue
 <template>
-  <NuxtPageDependency>
-    <Breadcrumb />
-  </NuxtPageDependency>
+  <NuxtLayout>
+    <NuxtPageDependencyRoot>
+      <NuxtPage />
+    </NuxtPageDependencyRoot>
+  </NuxtLayout>
 </template>
 ```
 
-### Call composable to start rendering dependencies
+### Wrap components that need page data with `<NuxtPageDependency>`
 
-```typescript
-// Do stuff that mutates global state.
+For example in the layout:
 
-// Render <Breadcrumb>.
-await renderPageDependencies()
-
-// Done!
+```vue
+<template>
+  <div>
+    <NuxtPageDependency>
+      <Breadcrumb />
+    </NuxtPageDependency>
+    <slot />
+  </div>
+</template>
 ```
+
+That's it. Pages don't need to do anything.
 
 ## The problem
 
@@ -117,15 +123,13 @@ This results in the following component tree (simplified):
       - <YourPageComponent>
 ```
 
-By default, the `<Breadcrumb>` component will display no breadcrumb, due to
-`breadcrumbs` being empty. This is because the page component did not yet
-render.
+During SSR, the `<Breadcrumb>` component renders no breadcrumb, because
+`breadcrumbs` is still empty: the page has not set it yet.
 
 ## The solution
 
-The module provides a component called `<NuxtPageDependency>` that can be used
-to wrap other components or parts of a template. It will only start rendering
-its default slot once the page has finished rendering:
+`<NuxtPageDependency>` renders its default slot on the server only once
+everything inside `<NuxtPageDependencyRoot>` has finished rendering:
 
 ```vue
 <template>
@@ -143,88 +147,83 @@ const { breadcrumbs } = useBreadcrumb()
 </script>
 ```
 
-This also works for any part of a template, as can be seen in the example above.
+It wraps any part of a template, as in the example above.
 
-Under the hood, the component returns a Promise from `onServerPrefetch()` and
-waits for a specific event to be emitted. This event must always be emitted
-manually, using the `renderPageDependencies()` composable:
+"Finished" includes:
 
-```vue
-<template>
-  <div>
-    <h1>{{ page?.title }}</h1>
-  </div>
-</template>
+- the page component, including everything it awaits,
+- nested child pages,
+- any component inside the page, so a component of the page may set the state as
+  well.
 
-<script setup lang="ts">
-const route = useRoute()
-const { setBreadcrumbs } = useBreadcrumb()
+A page that renders no content on the server does not block either: an error
+(`throw createError()`, `showError()`), a redirect (`navigateTo()`), a
+`.client.vue` or `.server.vue` page. On the client, `<NuxtPageDependency>`
+renders right away and updates reactively.
 
-const { data: page } = await useAsyncData(() => {
-  return $fetch('/api/get-page', {
-    query: {
-      path: route.path,
-    },
-  })
-})
+### How it works
 
-// First update the state.
-setBreadcrumbs(page.value.breadcrumb)
+On the server, `<NuxtPageDependencyRoot>` renders `<NuxtPage>` into a buffer of
+its own and waits until every async component in it has rendered. Then it
+releases the `<NuxtPageDependency>` components, which wait in
+`onServerPrefetch()`. Nuxt's `<NuxtClientFallback>` uses the same technique.
 
-// Render the dependent components.
-await renderPageDependencies()
-</script>
-```
-
-## Custom composables
-
-For the `checkComposableCalled` option you may also provide an array of
-composable names to check, for example if you create your own composable that
-fetches page data and sets global state and calls `renderPageDependencies`.
+## Options
 
 ```typescript
 export default defineNuxtConfig({
   modules: ['nuxt-page-dependencies'],
   pageDependencies: {
-    checkComposableCalled: ['renderPageDependencies', 'loadPageData'],
+    rootTimeout: 30000,
   },
 })
 ```
 
-```typescript
-export async function loadPageData(): Promise<PageData> {
-  const route = useRoute()
-  const data = await useFetch('/api/load-page-data', {
-    query: {
-      id: route.params.id,
-    },
-  })
+### `rootTimeout`
 
-  setBreadcrumbs(data.breadcrumbs)
+Default: `30000` (milliseconds).
 
-  // Call the composable so that <NuxtPageDependency> components can be rendered.
-  await renderPageDependencies()
-}
-```
+How long a `<NuxtPageDependency>` waits during SSR for
+`<NuxtPageDependencyRoot>` to start rendering. When it expires, the request
+fails with the error `NuxtPageDependencyRoot is missing`.
 
-```vue
-<template>
-  <div>
-    <h1>{{ page?.title }}</h1>
-  </div>
-</template>
+It does not limit how long the page takes: the root normally starts rendering in
+the same render pass as the dependency. Increase it only if something slow
+renders between the two, for example a layout with a slow async setup that
+contains the root while the dependency sits in `app.vue`.
 
-<script setup lang="ts">
-const page = await loadPageData()
-</script>
-```
+`false` waits forever. At runtime, set `NUXT_PAGE_DEPENDENCIES_ROOT_TIMEOUT`
+(`0` waits forever). A value that is not a number of milliseconds logs a warning
+and uses the default.
 
-## The now introduced problem
+## Errors
 
-Obviously, this is more of a workaround than a proper solution. It's also
-dangerous: If you forget to call the `renderPageDependencies()` composable in a
-page component, you will completely block SSR, because the Promise is never
-resolved. While the `<NuxtPageDependency>` component does resolve the Promise
-when there is already an error or when an error happens, it does not implement a
-setTimeout() or any other mechanism to resolve the Promise. Make sure to not
-forget calling the composable on every page!
+These setups are not supported and render the error page with status 500:
+
+| Error                                              | Cause                                                                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NuxtPageDependencyRoot is missing`                | A `<NuxtPageDependency>` rendered, but no `<NuxtPageDependencyRoot>` within `rootTimeout`. Check every layout if the root is in your layouts. |
+| `NuxtPageDependency inside NuxtPageDependencyRoot` | The root waits for everything inside it, so a dependency inside it would wait forever. Wrap only `<NuxtPage>` with the root.                  |
+| `Nested NuxtPageDependencyRoot`                    | Wrap only the top-level `<NuxtPage>`; nested pages are covered by it.                                                                         |
+| `Multiple NuxtPageDependencyRoot`                  | Only one root may render per request: the first one to finish would render the dependencies.                                                  |
+
+## Limitations
+
+- Content a page moves out of its tree with `<Teleport>` is not awaited.
+- A `<NuxtPageDependency>` inside a server component renders right away: the
+  server component renders in a request of its own, without the page.
+
+## Upgrading from 1.x
+
+1. Wrap `<NuxtPage>` with `<NuxtPageDependencyRoot>`.
+2. Delete every `renderPageDependencies()` call, in pages and in your own
+   composables. The composable no longer exists. An explicit
+   `import { renderPageDependencies } from '#imports'` fails the build. An
+   auto-imported call fails only at runtime, with a `ReferenceError` (500);
+   `nuxi typecheck` reports it at build time.
+3. Move every `<NuxtPageDependency>` out of page components, including shared
+   components used inside pages. 1.x rendered it there; 2.x renders the error
+   page (`NuxtPageDependency inside NuxtPageDependencyRoot`).
+4. Remove the `checkComposableCalled` option.
+
+Version 2 requires Nuxt 4.7 or newer.

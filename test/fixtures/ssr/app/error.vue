@@ -1,5 +1,6 @@
 <template>
-  <NuxtLayout>
+  <!-- Not the route's layout: broken-layout.vue's layout throws. -->
+  <NuxtLayout name="default">
     <h1 id="error">{{ error.statusCode }} {{ error.statusMessage }}</h1>
   </NuxtLayout>
 </template>

@@ -1,4 +1,4 @@
-import { renderPageDependencies, useFooter } from '#imports'
+import { useFooter } from '#imports'
 
 function loadData(): Promise<string> {
   return new Promise((resolve) => {
@@ -9,11 +9,10 @@ function loadData(): Promise<string> {
 }
 
 export default async function (): Promise<string> {
-  const data = await loadData()
-
+  // Taken before the await: the Nuxt context is lost after it.
   const { setNewsletterVisibility } = useFooter()
+  const data = await loadData()
   setNewsletterVisibility(true)
-  await renderPageDependencies()
 
   return data
 }

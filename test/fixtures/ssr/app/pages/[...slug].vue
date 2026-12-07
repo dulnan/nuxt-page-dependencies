@@ -1,19 +1,12 @@
 <template>
   <div>
     <h1>{{ page.title }}</h1>
-    <NuxtLink id="promise-link" to="/promise">Promise</NuxtLink>
     <UseIdProbe />
   </div>
 </template>
 
 <script setup lang="ts">
-import {
-  createError,
-  renderPageDependencies,
-  useAsyncData,
-  useRoute,
-  useState,
-} from '#imports'
+import { createError, useAsyncData, useRoute, useState } from '#imports'
 
 type Page = {
   title: string
@@ -35,6 +28,4 @@ const page = data.value
 
 useState<string[]>('breadcrumb').value = page.breadcrumb
 useState<string>('footer').value = page.footer
-
-await renderPageDependencies()
 </script>

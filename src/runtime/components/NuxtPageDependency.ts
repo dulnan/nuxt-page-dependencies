@@ -1,5 +1,12 @@
-import { defineComponent, onServerPrefetch } from 'vue'
-import { useNuxtApp } from '#imports'
+import { defineComponent, inject, onServerPrefetch, watch } from 'vue'
+import { showError, useNuxtApp } from '#app'
+import {
+  dependencyInsideRootError,
+  getPageDependencyState,
+  getRootTimeout,
+  missingRootError,
+  ROOT_KEY,
+} from '../state'
 
 export default defineComponent({
   name: 'NuxtPageDependency',
@@ -10,14 +17,38 @@ export default defineComponent({
   inheritAttrs: false,
 
   setup(_props, ctx) {
+    // <NuxtPageDependencyRoot> waits for everything inside it, so waiting for
+    // the root here would never end.
+    if (inject(ROOT_KEY, false)) {
+      throw dependencyInsideRootError()
+    }
+
     if (!ctx.slots.default) {
-      return
+      return function () {
+        return null
+      }
     }
 
     const nuxtApp = useNuxtApp()
 
+    // An error or a redirect outside the root, for example in the layout, can
+    // keep the root from rendering. Both end the wait: the response is the
+    // error page or the redirect.
+    let stopWaiting: (() => void) | undefined
+    if (import.meta.server) {
+      watch(
+        () => nuxtApp.payload.error,
+        function (error) {
+          if (error) {
+            stopWaiting?.()
+          }
+        },
+        { flush: 'sync' },
+      )
+    }
+
     // On the server, Vue renders the slot only once this promise resolves:
-    // after renderPageDependencies() or an error.
+    // when everything inside <NuxtPageDependencyRoot> has rendered.
     //
     // Not an async setup: Vue makes a component with an async setup or a
     // serverPrefetch hook a boundary for useId(). An async setup exists only
@@ -25,21 +56,47 @@ export default defineComponent({
     // client. onServerPrefetch also registers in the browser (where it never
     // runs), so both sides get the boundary.
     onServerPrefetch(function () {
-      if (nuxtApp.payload.error || nuxtApp._nuxtPageDependenciesRendered) {
+      // The error page, a redirect and server components (islands) render no
+      // page.
+      if (
+        nuxtApp.payload.error ||
+        nuxtApp.ssrContext?.islandContext ||
+        nuxtApp.ssrContext?.['~renderResponse']
+      ) {
         return
       }
 
+      const state = getPageDependencyState(nuxtApp)
+      const timeout = getRootTimeout(nuxtApp)
+
       return new Promise<void>(function (resolve) {
-        const resolver = function () {
+        // The root normally starts rendering in the same render pass, so the
+        // timer only expires when it is missing. 0: rootTimeout is false,
+        // wait forever.
+        const timer = timeout
+          ? setTimeout(function () {
+              // showError() instead of rejecting: a <NuxtErrorBoundary>
+              // around this component would catch a rejection and hide it.
+              nuxtApp.runWithContext(function () {
+                showError(missingRootError(timeout))
+              })
+              done()
+            }, timeout)
+          : undefined
+        const unhookRedirect = nuxtApp.hooks.hookOnce('app:redirected', done)
+
+        function done() {
+          clearTimeout(timer)
+          unhookRedirect()
+          stopWaiting = undefined
           resolve()
         }
 
-        // Called manually by using renderPageDependencies() composable.
-        nuxtApp.hooks.hookOnce('nuxt-page-dependencies:rendered', resolver)
-
-        // When any error happens, resolve.
-        nuxtApp.hooks.hookOnce('app:error', resolver)
-        nuxtApp.hooks.hookOnce('vue:error', resolver)
+        stopWaiting = done
+        state.pageRendered.promise.then(done)
+        state.rootRendered.promise.then(function () {
+          clearTimeout(timer)
+        })
       })
     })
 

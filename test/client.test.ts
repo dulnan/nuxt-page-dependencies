@@ -6,23 +6,6 @@ describe('client', async () => {
   await setup({
     rootDir: fileURLToPath(new URL('./fixtures/ssr', import.meta.url)),
     browser: true,
-    // Nuxt 5 default: the client's callHook no longer always returns a promise.
-    nuxtConfig: { experimental: { asyncCallHook: false } },
-  })
-
-  it('returns a promise from renderPageDependencies on client-side navigation', async () => {
-    const page = await createPage('/contact')
-    const consoleError = page
-      .waitForEvent('console', { predicate: (m) => m.type() === 'error' })
-      .then((m) => m.text())
-      .catch(() => null)
-    await page.click('#promise-link')
-    // Without a promise, .then() throws and the page renders nothing.
-    const result = await Promise.race([
-      page.locator('#promise').textContent(),
-      consoleError,
-    ])
-    expect(result).toBe('resolved')
   })
 
   it('gives a component after a NuxtPageDependency the same useId() on server and client', async () => {
@@ -36,5 +19,18 @@ describe('client', async () => {
     const clientId = await page.locator('#client-id').textContent()
     expect(serverId).toMatch(/^v-/)
     expect(clientId).toBe(serverId)
+  })
+
+  it('hydrates a nested route without a mismatch', async () => {
+    const page = await createPage()
+    const errors: string[] = []
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text())
+    })
+    await page.goto(url('/parent/child'), { waitUntil: 'hydration' })
+    expect(await page.locator('#breadcrumb').textContent()).toBe(
+      'Home / Parent / Child',
+    )
+    expect(errors).toEqual([])
   })
 })
